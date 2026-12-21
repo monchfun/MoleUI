@@ -71,11 +71,13 @@ git merge --ff-only upstream/main
 git push origin main
 git switch moleui
 git rebase main
+git push --force-with-lease origin moleui
 ./macos/scripts/build-app.sh
 ```
 
 To pin a reviewed upstream release, replace `upstream/main` with that release
-tag. Resolve any rebase conflicts on `moleui`; do not force-push `main`.
+tag. Resolve any rebase conflicts on `moleui` before pushing. The lease-protected
+force push applies only to `moleui`; never force-push `main`.
 
 The integration reads only these existing machine-readable interfaces:
 
