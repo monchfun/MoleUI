@@ -1,13 +1,11 @@
 import Combine
 import Foundation
-import SwiftUI
 
 struct CLICommand: Identifiable {
     let id: String
     let title: String
     let summary: String
     let symbol: String
-    let tint: Color
     let previewArgs: [String]
     let liveArgs: [String]
     let note: String
@@ -21,7 +19,6 @@ final class ConsoleViewModel: ObservableObject {
             title: "清理预览",
             summary: "查看缓存、日志与旧文件的可回收空间",
             symbol: "sparkles",
-            tint: .moleAccent,
             previewArgs: ["clean", "--dry-run"],
             liveArgs: ["clean"],
             note: "清理会永久删除经确认的文件。请先看预览。"
@@ -31,7 +28,6 @@ final class ConsoleViewModel: ObservableObject {
             title: "优化预览",
             summary: "列出可安全执行的系统维护任务",
             symbol: "gauge.with.dots.needle.67percent",
-            tint: .moleSky,
             previewArgs: ["optimize", "--dry-run"],
             liveArgs: ["optimize"],
             note: "部分维护任务需要管理员授权。"
@@ -41,7 +37,6 @@ final class ConsoleViewModel: ObservableObject {
             title: "项目产物预览",
             summary: "查找 node_modules、target 等可重建产物",
             symbol: "hammer",
-            tint: .moleViolet,
             previewArgs: ["purge", "--dry-run"],
             liveArgs: ["purge"],
             note: "项目产物默认永久删除，请仔细检查候选列表。"
@@ -51,7 +46,6 @@ final class ConsoleViewModel: ObservableObject {
             title: "安装包预览",
             summary: "查找 DMG、PKG、ISO 等安装包文件",
             symbol: "shippingbox",
-            tint: .moleAmber,
             previewArgs: ["installer", "--dry-run"],
             liveArgs: ["installer"],
             note: "安装包清理默认永久删除。"
@@ -61,7 +55,6 @@ final class ConsoleViewModel: ObservableObject {
             title: "应用瘦身预览",
             summary: "查看 Apple Silicon 上可移除的 Intel 代码",
             symbol: "scissors",
-            tint: .moleRose,
             previewArgs: ["slim", "--dry-run"],
             liveArgs: ["slim"],
             note: "会修改所选 App 的副本；需要 Developer ID 签名应用。"

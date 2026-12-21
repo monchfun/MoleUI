@@ -1,13 +1,5 @@
 import SwiftUI
 
-extension Color {
-    static let moleAccent = Color(red: 0.24, green: 0.86, blue: 0.72)
-    static let moleSky = Color(red: 0.35, green: 0.67, blue: 1.00)
-    static let moleViolet = Color(red: 0.68, green: 0.57, blue: 1.00)
-    static let moleAmber = Color(red: 1.00, green: 0.70, blue: 0.28)
-    static let moleRose = Color(red: 1.00, green: 0.43, blue: 0.49)
-}
-
 enum MetricFormat {
     static func bytes(_ value: Double?) -> String {
         guard let value, value.isFinite else { return "—" }
@@ -57,9 +49,9 @@ enum MetricFormat {
 
 func scoreColor(_ score: Int) -> Color {
     switch score {
-    case 80...: return .moleAccent
-    case 60..<80: return .moleAmber
-    default: return .moleRose
+    case 80...: return .green
+    case 60..<80: return .orange
+    default: return .red
     }
 }
 
@@ -74,9 +66,9 @@ func pressureLabel(_ raw: String?) -> String {
 
 func pressureColor(_ raw: String?) -> Color {
     switch raw?.lowercased() {
-    case "warn", "warning": return .moleAmber
-    case "critical": return .moleRose
-    default: return .moleAccent
+    case "warn", "warning": return .orange
+    case "critical": return .red
+    default: return .green
     }
 }
 
@@ -90,18 +82,27 @@ func batteryStatusLabel(_ raw: String?) -> String {
     }
 }
 
+func commandBaseName(_ command: String?) -> String? {
+    guard let normalized = command?.lowercased(), !normalized.isEmpty else { return nil }
+    let suffix = "-dry-run"
+    return normalized.hasSuffix(suffix) ? String(normalized.dropLast(suffix.count)) : normalized
+}
+
 func commandDisplayName(_ command: String?) -> String {
-    switch command?.lowercased() {
-    case "clean": return "清理"
-    case "uninstall": return "卸载"
-    case "optimize": return "优化"
-    case "purge": return "项目清理"
-    case "installer": return "安装包"
-    case "slim": return "应用瘦身"
-    case "remove": return "移除 Mole"
-    case "update": return "更新 Mole"
+    let isDryRun = command?.lowercased().hasSuffix("-dry-run") == true
+    let title: String
+    switch commandBaseName(command) {
+    case "clean": title = "清理"
+    case "uninstall": title = "卸载"
+    case "optimize": title = "优化"
+    case "purge": title = "项目清理"
+    case "installer": title = "安装包"
+    case "slim": title = "应用瘦身"
+    case "remove": title = "移除 Mole"
+    case "update": title = "更新 Mole"
     default: return command ?? "未知操作"
     }
+    return isDryRun ? "\(title)预览" : title
 }
 
 enum ANSIText {

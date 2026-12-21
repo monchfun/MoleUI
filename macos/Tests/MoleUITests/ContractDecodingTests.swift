@@ -86,4 +86,13 @@ final class ContractDecodingTests: XCTestCase {
         XCTAssertFalse(cleaned.contains("GB"))
         XCTAssertFalse(cleaned.contains("\u{001B}"))
     }
+
+    func testCommandDisplayNamesLocalizeDryRunSessions() {
+        XCTAssertEqual(commandDisplayName("clean-dry-run"), "清理预览")
+        XCTAssertEqual(commandDisplayName("optimize-dry-run"), "优化预览")
+        XCTAssertEqual(commandDisplayName("purge-dry-run"), "项目清理预览")
+        XCTAssertEqual(commandDisplayName("installer-dry-run"), "安装包预览")
+        XCTAssertEqual(commandDisplayName("slim-dry-run"), "应用瘦身预览")
+        XCTAssertEqual(commandDisplayName("uninstall"), "卸载")
+    }
 }

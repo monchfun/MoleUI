@@ -10,9 +10,5 @@ struct MoleUIApp: App {
                 .environmentObject(bridge)
         }
         .defaultSize(width: 1280, height: 820)
-        .windowStyle(.hiddenTitleBar)
-        .commands {
-            CommandGroup(replacing: .newItem) {}
-        }
     }
 }
