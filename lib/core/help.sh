@@ -20,6 +20,10 @@ show_installer_help() {
     echo ""
     echo "Options:"
     echo "  --dry-run         Preview installer cleanup without making changes"
+    echo "  --json-plan       Print the candidate cleanup plan as JSON (no changes)"
+    echo "  --apply-plan HASH Apply a reviewed plan only if its fingerprint is unchanged"
+    echo "  --select-data IDS With --apply-plan, replace the selected personal-data indices"
+    echo "  --select INDICES  Comma-separated candidate indices to remove with --apply-plan"
     echo "  --debug           Show detailed operation logs"
     echo "  -h, --help        Show this help message"
 }
@@ -31,9 +35,15 @@ show_optimize_help() {
     echo ""
     echo "Options:"
     echo "  --dry-run, -n     Preview optimization without making changes"
+    echo "  --json-plan       Print the dry-run task plan as JSON (no changes)"
+    echo "  --apply-plan HASH Apply a reviewed plan only if its fingerprint is unchanged"
     echo "  --whitelist       Manage protected items"
     echo "  --debug           Show detailed operation logs"
     echo "  -h, --help        Show this help message"
+    echo ""
+    echo "Examples:"
+    echo "  mo optimize --json-plan"
+    echo "  mo optimize --apply-plan <fingerprint>"
 }
 
 show_touchid_help() {
@@ -48,7 +58,11 @@ show_touchid_help() {
     echo ""
     echo "Options:"
     echo "  --dry-run         Preview Touch ID changes without modifying sudo config"
+    echo "  --json            With status, print enabled as JSON"
     echo "  -h, --help        Show this help message"
+    echo ""
+    echo "Example:"
+    echo "  mo touchid status --json"
     echo ""
     echo "If no command is provided, an interactive menu is shown."
 }
@@ -71,6 +85,8 @@ show_uninstall_help() {
     echo ""
     echo "Options:"
     echo "  --list            List installed apps with the exact name mo uninstall accepts"
+    echo "  --json-plan       Print one app's read-only removal plan as JSON"
+    echo "  --apply-plan HASH Apply a reviewed plan only if its fingerprint is unchanged"
     echo "  --dry-run         Preview app uninstallation without making changes"
     echo "  --permanent       Bypass macOS Trash and rm -rf immediately"
     echo "  --with-data       Start with all personal data selected; press D to keep any"

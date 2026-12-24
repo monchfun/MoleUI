@@ -4,8 +4,11 @@ import SwiftUI
 enum AppSection: String, CaseIterable, Identifiable {
     case overview
     case disk
+    case apps
     case history
     case tools
+    case touchid
+    case config
 
     var id: String { rawValue }
 
@@ -13,8 +16,11 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "概览"
         case .disk: return "磁盘"
+        case .apps: return "应用卸载"
         case .history: return "历史记录"
         case .tools: return "工具"
+        case .touchid: return "Touch ID"
+        case .config: return "配置"
         }
     }
 
@@ -22,8 +28,11 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "square.grid.2x2"
         case .disk: return "internaldrive"
+        case .apps: return "shippingbox"
         case .history: return "clock.arrow.circlepath"
         case .tools: return "wrench.and.screwdriver"
+        case .touchid: return "touchid"
+        case .config: return "gearshape"
         }
     }
 }
@@ -32,8 +41,10 @@ struct ContentView: View {
     @EnvironmentObject private var bridge: MoleBridge
     @State private var section: AppSection? = .overview
     @StateObject private var diskModel = DiskViewModel()
+    @StateObject private var uninstallModel = UninstallViewModel()
     @StateObject private var historyModel = HistoryViewModel()
     @StateObject private var consoleModel = ConsoleViewModel()
+    @StateObject private var touchIDModel = TouchIDViewModel()
 
     var body: some View {
         NavigationSplitView {
@@ -80,10 +91,16 @@ struct ContentView: View {
             OverviewView(goTo: { destination in section = destination })
         case .disk:
             DiskView(model: diskModel)
+        case .apps:
+            UninstallView(model: uninstallModel)
         case .history:
             HistoryView(model: historyModel)
         case .tools:
             CommandCenterView(model: consoleModel)
+        case .touchid:
+            TouchIDView(model: touchIDModel)
+        case .config:
+            ConfigView()
         }
     }
 

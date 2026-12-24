@@ -376,12 +376,15 @@ show_menu() {
 # Main
 main() {
     local command=""
-    local arg
+    local arg json_status=0
 
     for arg in "$@"; do
         case "$arg" in
             "--dry-run" | "-n")
                 export MOLE_DRY_RUN=1
+                ;;
+            "--json")
+                json_status=1
                 ;;
             "--help" | "-h")
                 show_touchid_help
@@ -401,6 +404,19 @@ main() {
                 ;;
         esac
     done
+
+    if [[ $json_status -eq 1 ]]; then
+        if [[ "$command" != "status" ]]; then
+            log_error "--json is supported only with: mo touchid status --json"
+            return 1
+        fi
+        local touchid_enabled=false
+        if is_touchid_configured; then
+            touchid_enabled=true
+        fi
+        printf '{"command":"touchid","enabled":%s}\n' "$touchid_enabled"
+        return 0
+    fi
 
     if touchid_dry_run_enabled; then
         echo -e "${YELLOW}${ICON_DRY_RUN} DRY RUN MODE${NC}, No sudo authentication files will be modified"

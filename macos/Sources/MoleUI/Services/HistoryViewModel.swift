@@ -7,11 +7,15 @@ final class HistoryViewModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var lastUpdated: Date?
+    @Published var query = ""
+    @Published var limit = 100
 
     private var hasLoaded = false
 
     var sessions: [HistorySession] { payload?.allSessions ?? [] }
     var deletions: [HistoryDeletion] { payload?.allDeletions ?? [] }
+    var displayedSessions: [HistorySession] { HistoryCatalog.sessions(sessions, query: query) }
+    var displayedDeletions: [HistoryDeletion] { HistoryCatalog.deletions(deletions, query: query) }
 
     var totalItems: Double {
         sessions.reduce(0) { $0 + ($1.items ?? 0) }
@@ -37,7 +41,7 @@ final class HistoryViewModel: ObservableObject {
         do {
             let result = try await bridge.runJSON(
                 HistoryPayload.self,
-                arguments: ["history", "--json", "--limit", "100"]
+                arguments: ["history", "--json", "--limit", String(limit)]
             )
             payload = result
             lastUpdated = Date()

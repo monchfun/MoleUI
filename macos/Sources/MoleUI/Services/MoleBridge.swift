@@ -49,8 +49,8 @@ final class MoleBridge: ObservableObject {
     private var statusBuffer = Data()
     private var stopping = false
 
-    init() {
-        cliRoot = Self.locateCLI()
+    init(cliRoot: URL? = nil) {
+        self.cliRoot = cliRoot ?? Self.locateCLI()
         Task { [weak self] in
             await self?.loadVersion()
         }
@@ -284,7 +284,10 @@ final class MoleBridge: ObservableObject {
 
         let baseName = (arguments.first ?? "command")
             .replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "-", options: .regularExpression)
-        let file = directory.appendingPathComponent("MoleUI-\(baseName).command")
+        // Each launch gets its own script so reopening a command cannot
+        // overwrite a script that another Terminal window is still reading.
+        let suffix = UUID().uuidString.prefix(8)
+        let file = directory.appendingPathComponent("MoleUI-\(baseName)-\(suffix).command")
         try script.write(to: file, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
         return file

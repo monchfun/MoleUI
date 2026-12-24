@@ -23,6 +23,8 @@ export MOLE_CURRENT_COMMAND="${MOLE_CURRENT_COMMAND:-installer}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../lib/core/common.sh"
 source "$SCRIPT_DIR/../lib/ui/menu_paginated.sh"
+source "$SCRIPT_DIR/../lib/core/history.sh"
+source "$SCRIPT_DIR/../lib/installer/plan.sh"
 
 cleanup() {
     if [[ "${IN_ALT_SCREEN:-0}" == "1" ]]; then
@@ -1111,7 +1113,10 @@ show_summary() {
 }
 
 main() {
-    for arg in "$@"; do
+    local arg json_plan_mode=0 apply_plan_fingerprint="" selected_indices_arg=""
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        shift
         case "$arg" in
             "--help" | "-h")
                 show_installer_help
@@ -1123,12 +1128,118 @@ main() {
             "--dry-run" | "-n")
                 export MOLE_DRY_RUN=1
                 ;;
+            "--json-plan")
+                json_plan_mode=1
+                ;;
+            "--apply-plan")
+                if [[ $# -eq 0 ]]; then
+                    echo "--apply-plan requires the plan fingerprint from --json-plan." >&2
+                    exit 1
+                fi
+                apply_plan_fingerprint="$1"
+                shift
+                ;;
+            "--select")
+                if [[ $# -eq 0 ]]; then
+                    echo "--select requires comma-separated candidate indices." >&2
+                    exit 1
+                fi
+                selected_indices_arg="$1"
+                shift
+                ;;
             *)
                 echo "Unknown option: $arg" >&2
                 exit 1
                 ;;
         esac
     done
+
+    if [[ $json_plan_mode -eq 1 && -n "$apply_plan_fingerprint" ]]; then
+        echo "--json-plan and --apply-plan cannot be combined." >&2
+        exit 1
+    fi
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
+            echo "--apply-plan cannot be combined with --dry-run." >&2
+            exit 1
+        fi
+        case "$apply_plan_fingerprint" in
+            "" | *[!0-9a-f]*) echo "--apply-plan requires a lowercase SHA-256 fingerprint from --json-plan." >&2; exit 1 ;;
+        esac
+        if [[ ${#apply_plan_fingerprint} -ne 64 ]]; then
+            echo "--apply-plan requires a 64-character SHA-256 fingerprint." >&2
+            exit 1
+        fi
+        if [[ -z "$selected_indices_arg" ]]; then
+            echo "--apply-plan requires --select with one or more candidate indices." >&2
+            exit 1
+        fi
+    elif [[ -n "$selected_indices_arg" ]]; then
+        echo "--select can only be used with --apply-plan." >&2
+        exit 1
+    fi
+    if [[ $json_plan_mode -eq 1 ]]; then
+        export MOLE_DRY_RUN=1
+        exec 4>&1
+        exec 1>&2
+        local plan_status=0
+        collect_installers || plan_status=$?
+        if [[ $plan_status -eq 1 ]]; then
+            INSTALLER_PATHS=()
+            INSTALLER_SIZES=()
+            INSTALLER_SOURCES=()
+            DISPLAY_NAMES=()
+        elif [[ $plan_status -ne 0 ]]; then
+            return "$plan_status"
+        fi
+        installer_publish_json_plan >&4
+        return $?
+    fi
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        local plan_status=0 current_fingerprint=""
+        collect_installers || plan_status=$?
+        if [[ $plan_status -ne 0 || ${#INSTALLER_PATHS[@]} -eq 0 ]]; then
+            echo "Installer scan changed or is incomplete; no files were removed." >&2
+            return 1
+        fi
+        current_fingerprint=$(installer_plan_fingerprint) || {
+            echo "Could not verify the reviewed installer plan; no files were removed." >&2
+            return 1
+        }
+        if [[ "$current_fingerprint" != "$apply_plan_fingerprint" ]]; then
+            echo "The installer cleanup plan changed after review; no files were removed." >&2
+            echo "Return to MoleUI to review the new candidate list, or run mo installer in a terminal." >&2
+            return 1
+        fi
+        local -a selected_indices=()
+        IFS=',' read -r -a selected_indices <<< "$selected_indices_arg"
+        local idx seen=","
+        if [[ ${#selected_indices[@]} -eq 0 ]]; then
+            echo "No installer candidates were selected." >&2
+            return 1
+        fi
+        for idx in "${selected_indices[@]}"; do
+            if [[ ! "$idx" =~ ^[0-9]+$ ]] || [[ $idx -ge ${#INSTALLER_PATHS[@]} ]]; then
+                echo "Installer candidate index is out of range: $idx" >&2
+                return 1
+            fi
+            case "$seen" in
+                *",$idx,"*) echo "Installer candidate index is duplicated: $idx" >&2; return 1 ;;
+            esac
+            seen+="$idx,"
+        done
+        echo "Reviewed installer cleanup plan verified."
+        reset_installer_delete_results
+        local build_status=0 delete_status=0
+        build_installer_delete_plan "${selected_indices[@]}" || build_status=$?
+        if [[ $build_status -ne 0 ]]; then
+            show_summary
+            return 1
+        fi
+        execute_installer_delete_plan || delete_status=$?
+        show_summary
+        return "$delete_status"
+    fi
 
     if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
         echo -e "${YELLOW}${ICON_DRY_RUN} DRY RUN MODE${NC}, No installer files will be removed"

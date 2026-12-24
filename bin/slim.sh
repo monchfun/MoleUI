@@ -23,6 +23,8 @@ export MOLE_CURRENT_COMMAND="${MOLE_CURRENT_COMMAND:-slim}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../lib/core/common.sh"
 source "$SCRIPT_DIR/../lib/ui/menu_paginated.sh"
+source "$SCRIPT_DIR/../lib/core/history.sh"
+source "$SCRIPT_DIR/../lib/slim/plan.sh"
 
 # The selection menu manages its own alternate screen.
 SLIM_CLEANUP_DONE=false
@@ -110,8 +112,15 @@ show_slim_help() {
     echo ""
     echo "Options:"
     echo "  --dry-run, -n     List apps and reclaimable space without changes"
+    echo "  --json-plan       Print the slim candidate plan as JSON (no changes)"
+    echo "  --apply-plan HASH Apply a reviewed plan only if its fingerprint is unchanged"
+    echo "  --select INDICES  Comma-separated candidate indices to slim with --apply-plan"
     echo "  --debug           Show why apps were skipped"
     echo "  -h, --help        Show this help message"
+    echo ""
+    echo "Examples:"
+    echo "  mo slim --dry-run"
+    echo "  mo slim --json-plan"
 }
 
 slim_app_roots() {
@@ -986,8 +995,10 @@ slim_preflight() {
 }
 
 main() {
-    local arg
-    for arg in "$@"; do
+    local arg json_plan_mode=0 apply_plan_fingerprint="" selected_indices_arg=""
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        shift
         case "$arg" in
             "--help" | "-h")
                 show_slim_help
@@ -995,6 +1006,23 @@ main() {
                 ;;
             "--debug") export MO_DEBUG=1 ;;
             "--dry-run" | "-n") export MOLE_DRY_RUN=1 ;;
+            "--json-plan") json_plan_mode=1 ;;
+            "--apply-plan")
+                if [[ $# -eq 0 ]]; then
+                    echo "--apply-plan requires the plan fingerprint from --json-plan." >&2
+                    exit 1
+                fi
+                apply_plan_fingerprint="$1"
+                shift
+                ;;
+            "--select")
+                if [[ $# -eq 0 ]]; then
+                    echo "--select requires comma-separated candidate indices." >&2
+                    exit 1
+                fi
+                selected_indices_arg="$1"
+                shift
+                ;;
             *)
                 echo "Unknown option: $arg" >&2
                 echo "Use 'mo slim --help' for supported options." >&2
@@ -1002,6 +1030,36 @@ main() {
                 ;;
         esac
     done
+
+    if [[ $json_plan_mode -eq 1 && -n "$apply_plan_fingerprint" ]]; then
+        echo "--json-plan and --apply-plan cannot be combined." >&2
+        exit 1
+    fi
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
+            echo "--apply-plan cannot be combined with --dry-run." >&2
+            exit 1
+        fi
+        case "$apply_plan_fingerprint" in
+            "" | *[!0-9a-f]*) echo "--apply-plan requires a lowercase SHA-256 fingerprint from --json-plan." >&2; exit 1 ;;
+        esac
+        if [[ ${#apply_plan_fingerprint} -ne 64 ]]; then
+            echo "--apply-plan requires a 64-character SHA-256 fingerprint." >&2
+            exit 1
+        fi
+        if [[ -z "$selected_indices_arg" ]]; then
+            echo "--apply-plan requires --select with one or more candidate indices." >&2
+            exit 1
+        fi
+    elif [[ -n "$selected_indices_arg" ]]; then
+        echo "--select can only be used with --apply-plan." >&2
+        exit 1
+    fi
+    if [[ $json_plan_mode -eq 1 ]]; then
+        export MOLE_DRY_RUN=1
+        exec 4>&1
+        exec 1>&2
+    fi
 
     local rc=0
     slim_preflight || rc=$?
@@ -1019,38 +1077,88 @@ main() {
 
     if [[ $collect_rc -ne 0 ]]; then
         echo -e "${GREEN}${ICON_SUCCESS}${NC} No apps with Intel code to remove"
-        return 0
-    fi
-
-    # Without a terminal there is nobody to choose: list and stop.
-    if [[ "${MOLE_DRY_RUN:-0}" == "1" || ! -t 0 || ! -t 1 ]]; then
-        print_slim_list
-        if [[ "${MOLE_DRY_RUN:-0}" != "1" ]]; then
-            printf 'Run mo slim in a terminal to choose apps.\n'
+        if [[ $json_plan_mode -eq 1 ]]; then
+            SLIM_APP_PATHS=()
+            SLIM_APP_NAMES=()
+            SLIM_APP_BYTES=()
+            SLIM_APP_IDENTITIES=()
+            SLIM_APP_TEAMS=()
+            SLIM_APP_PLANS=()
+            slim_publish_json_plan >&4
+            return $?
         fi
         return 0
     fi
 
-    hide_cursor
-    if ! select_slim_apps; then
-        show_cursor
-        printf '\n'
-        return 0
+    if [[ $json_plan_mode -eq 1 ]]; then
+        slim_publish_json_plan >&4
+        return $?
     fi
-    show_cursor
 
-    local -a indices=()
-    IFS=',' read -ra indices <<< "$MOLE_SELECTION_RESULT"
-    confirm_slim_selection "${indices[@]}" || return 0
+    local -a selected_indices=()
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        local current_fingerprint=""
+        current_fingerprint=$(slim_plan_fingerprint) || {
+            echo "Could not verify the reviewed slim plan; no apps were changed." >&2
+            return 1
+        }
+        if [[ "$current_fingerprint" != "$apply_plan_fingerprint" ]]; then
+            echo "The slim plan changed after review; no apps were changed." >&2
+            echo "Return to MoleUI to review the new candidate list, or run mo slim in a terminal." >&2
+            return 1
+        fi
+        IFS=',' read -r -a selected_indices <<< "$selected_indices_arg"
+        local idx seen=","
+        if [[ ${#selected_indices[@]} -eq 0 ]]; then
+            echo "No slim candidates were selected." >&2
+            return 1
+        fi
+        for idx in "${selected_indices[@]}"; do
+            if [[ ! "$idx" =~ ^[0-9]+$ ]] || [[ $idx -ge ${#SLIM_APP_PATHS[@]} ]]; then
+                echo "Slim candidate index is out of range: $idx" >&2
+                return 1
+            fi
+            case "$seen" in
+                *",$idx,"*) echo "Slim candidate index is duplicated: $idx" >&2; return 1 ;;
+            esac
+            seen+="$idx,"
+        done
+    fi
+
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        echo "Reviewed slim plan verified."
+    else
+        # Without a terminal there is nobody to choose: list and stop.
+        if [[ "${MOLE_DRY_RUN:-0}" == "1" || ! -t 0 || ! -t 1 ]]; then
+            print_slim_list
+            if [[ "${MOLE_DRY_RUN:-0}" != "1" ]]; then
+                printf 'Run mo slim in a terminal to choose apps.\n'
+            fi
+            return 0
+        fi
+
+        hide_cursor
+        if ! select_slim_apps; then
+            show_cursor
+            printf '\n'
+            return 0
+        fi
+        show_cursor
+
+        local -a indices=()
+        IFS=',' read -ra indices <<< "$MOLE_SELECTION_RESULT"
+        confirm_slim_selection "${indices[@]}" || return 0
+        selected_indices=("${indices[@]}")
+    fi
 
     slim_start_operation_session
     local idx slim_rc=0 current=0 before failed_before name prefix=""
-    for idx in "${indices[@]}"; do
+    for idx in "${selected_indices[@]}"; do
         [[ "$idx" =~ ^[0-9]+$ && $idx -lt ${#SLIM_APP_PATHS[@]} ]] || continue
         current=$((current + 1))
         name=$(mole_terminal_safe_text "${SLIM_APP_NAMES[idx]}")
         # Like uninstall, number each app only when several are selected.
-        [[ ${#indices[@]} -le 1 ]] || prefix="[$current/${#indices[@]}] "
+        [[ ${#selected_indices[@]} -le 1 ]] || prefix="[$current/${#selected_indices[@]}] "
         before=$total_slimmed
         failed_before=${#SLIM_FAILED_REASONS[@]}
         [[ -t 1 ]] && start_inline_spinner "${prefix}Slimming ${name}..."

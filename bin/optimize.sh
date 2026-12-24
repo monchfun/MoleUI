@@ -26,6 +26,7 @@ source "$SCRIPT_DIR/lib/optimize/diagnostics.sh"
 source "$SCRIPT_DIR/lib/optimize/maintenance.sh"
 source "$SCRIPT_DIR/lib/optimize/catalog.sh"
 source "$SCRIPT_DIR/lib/optimize/tasks.sh"
+source "$SCRIPT_DIR/lib/optimize/plan.sh"
 source "$SCRIPT_DIR/lib/check/health_json.sh"
 source "$SCRIPT_DIR/lib/manage/whitelist.sh"
 
@@ -199,6 +200,23 @@ cleanup_all() {
     log_operation_session_end "optimize" "$applied" "0"
 }
 
+run_optimize_action_loop() {
+    export FIRST_ACTION=true
+    optimize_outcomes_reset
+    local index action health_name
+    for ((index = 0; index < ${#MOLE_OPTIMIZE_ACTIONS[@]}; index++)); do
+        action=${MOLE_OPTIMIZE_ACTIONS[$index]}
+        health_name=${MOLE_OPTIMIZE_HEALTH_NAMES[$index]}
+        announce_action "$health_name"
+        execute_optimization "$action"
+    done
+
+    if [[ "$(optimize_outcome_total)" -ne ${#MOLE_OPTIMIZE_ACTIONS[@]} ]]; then
+        log_error "Optimize task outcomes are incomplete"
+        return 1
+    fi
+}
+
 handle_interrupt() {
     trap - EXIT
     cleanup_all 130
@@ -209,8 +227,10 @@ main() {
     # Set current command for operation logging
     export MOLE_CURRENT_COMMAND="optimize"
 
-    local health_json
-    for arg in "$@"; do
+    local health_json json_plan=0 apply_plan_fingerprint="" arg
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        shift
         case "$arg" in
             "--help" | "-h")
                 show_optimize_help
@@ -221,6 +241,18 @@ main() {
                 ;;
             "--dry-run" | "-n")
                 export MOLE_DRY_RUN=1
+                ;;
+            "--json-plan")
+                export MOLE_DRY_RUN=1
+                json_plan=1
+                ;;
+            "--apply-plan")
+                if [[ $# -eq 0 ]]; then
+                    echo "--apply-plan requires the plan fingerprint from --json-plan." >&2
+                    exit 1
+                fi
+                apply_plan_fingerprint="$1"
+                shift
                 ;;
             "--whitelist")
                 manage_whitelist "optimize"
@@ -234,12 +266,44 @@ main() {
         esac
     done
 
+    if [[ $json_plan -eq 1 && -n "$apply_plan_fingerprint" ]]; then
+        echo "--json-plan and --apply-plan cannot be combined." >&2
+        exit 1
+    fi
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        case "$apply_plan_fingerprint" in
+            "" | *[!0-9a-f]*) echo "--apply-plan requires a lowercase SHA-256 fingerprint from --json-plan." >&2; exit 1 ;;
+        esac
+        if [[ ${#apply_plan_fingerprint} -ne 64 ]]; then
+            echo "--apply-plan requires a 64-character SHA-256 fingerprint." >&2
+            exit 1
+        fi
+        if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
+            echo "--apply-plan cannot be combined with --dry-run." >&2
+            exit 1
+        fi
+    fi
+
+    # Applying a reviewed plan starts with the same read-only pass used to
+    # build that plan. The dry-run is switched off only after the fingerprint
+    # has been checked below.
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        export MOLE_DRY_RUN=1
+    fi
+
+    if [[ "$json_plan" == "1" ]]; then
+        # Preserve the original stdout for the JSON payload and send the
+        # normal dry-run UI to stderr so callers can decode stdout directly.
+        exec 4>&1
+        exec 1>&2
+    fi
+
     log_operation_session_start "optimize"
 
     trap 'cleanup_all "$?"' EXIT
     trap handle_interrupt INT TERM
 
-    if [[ -t 1 ]]; then
+    if [[ "$json_plan" != "1" && -t 1 ]]; then
         clear_screen
     fi
     print_header
@@ -314,24 +378,47 @@ main() {
         opt_msg "Skipping sudo-required optimizations: admin access not granted"
     fi
 
-    export FIRST_ACTION=true
-    optimize_outcomes_reset
-    local index action health_name
-    for ((index = 0; index < ${#MOLE_OPTIMIZE_ACTIONS[@]}; index++)); do
-        action=${MOLE_OPTIMIZE_ACTIONS[$index]}
-        health_name=${MOLE_OPTIMIZE_HEALTH_NAMES[$index]}
-        announce_action "$health_name"
-        execute_optimization "$action"
-    done
-
-    if [[ "$(optimize_outcome_total)" -ne ${#MOLE_OPTIMIZE_ACTIONS[@]} ]]; then
-        log_error "Optimize task outcomes are incomplete"
-        return 1
-    fi
+    run_optimize_action_loop || return 1
 
     show_optimization_summary
 
     printf '\n'
+    if [[ "$json_plan" == "1" ]]; then
+        optimize_render_json_plan >&4
+        return $?
+    fi
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        local apply_block="" current_fingerprint=""
+        apply_block=$(_optimize_plan_apply_block_code) || return 1
+        if [[ -n "$apply_block" ]]; then
+            log_error "The optimize preview reported a failed task ($apply_block); no changes were applied"
+            log_info "Review the preview, then try again or run mo optimize in an interactive terminal"
+            return 1
+        fi
+        current_fingerprint=$(_optimize_plan_fingerprint) || {
+            log_error "Could not verify the reviewed optimize plan; no changes were made"
+            return 1
+        }
+        if [[ "$current_fingerprint" != "$apply_plan_fingerprint" ]]; then
+            log_error "The optimize plan changed after review; no changes were made"
+            log_info "Return to MoleUI to review the new plan, or run mo optimize in an interactive terminal"
+            return 1
+        fi
+
+        log_info "Reviewed optimize plan verified; applying the planned tasks."
+        export MOLE_DRY_RUN=0
+        export MOLE_OPTIMIZE_SUDO_AVAILABLE="false"
+        if ensure_sudo_session "System optimization requires admin access"; then
+            MOLE_OPTIMIZE_SUDO_AVAILABLE="true"
+        else
+            opt_msg "Continuing without admin access: sudo-required optimizations will be skipped"
+        fi
+        run_optimize_action_loop || return 1
+        show_optimization_summary
+        printf '\n'
+        optimize_outcomes_succeeded
+        return $?
+    fi
     optimize_outcomes_succeeded
 }
 

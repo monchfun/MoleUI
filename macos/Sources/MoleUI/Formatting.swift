@@ -47,6 +47,32 @@ enum MetricFormat {
     }
 }
 
+enum ByteSizeParser {
+    /// Parses the compact display sizes emitted by `mo uninstall --list`,
+    /// such as `909.0MB` or `2.43GB`. Non-numeric labels remain unsized.
+    static func bytes(_ text: String?) -> Double? {
+        guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        let numberText = raw.prefix { $0.isNumber || $0 == "." }
+        guard let amount = Double(numberText), amount.isFinite else { return nil }
+        let unit = raw.dropFirst(numberText.count)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        let exponent: Int
+        switch unit {
+        case "", "B": exponent = 0
+        case "KB", "KIB": exponent = 1
+        case "MB", "MIB": exponent = 2
+        case "GB", "GIB": exponent = 3
+        case "TB", "TIB": exponent = 4
+        case "PB", "PIB": exponent = 5
+        case "EB", "EIB": exponent = 6
+        default: return nil
+        }
+        return amount * pow(1024, Double(exponent))
+    }
+}
+
 func scoreColor(_ score: Int) -> Color {
     switch score {
     case 80...: return .green

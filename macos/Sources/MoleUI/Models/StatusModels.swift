@@ -27,6 +27,13 @@ struct StatusSnapshot: Decodable {
     let batteries: [BatteryInfo]?
     let thermal: ThermalInfo?
     let topProcesses: [ProcessSample]?
+    let processCollectedAt: String?
+    let processStale: Bool?
+    let zombieCount: Int?
+    let zombieParents: [ZombieParent]?
+    let zombieParentsComplete: Bool?
+    let processWatch: ProcessWatchInfo?
+    let processAlerts: [ProcessAlertInfo]?
 
     var mainDisk: DiskInfo? {
         disks?.first(where: { $0.mount == "/" }) ?? disks?.first
@@ -59,12 +66,16 @@ struct CPUStatus: Decodable {
     let logicalCpu: Double?
     let pCoreCount: Double?
     let eCoreCount: Double?
+    let perCoreEstimated: Bool?
 }
 
 struct GPUInfo: Decodable {
     let name: String?
     let usage: Double?
     let coreCount: Double?
+    let memoryUsed: Double?
+    let memoryTotal: Double?
+    let note: String?
 }
 
 struct MemoryStatus: Decodable {
@@ -87,6 +98,7 @@ struct DiskInfo: Decodable {
     let fstype: String?
     let external: Bool?
     let smartStatus: String?
+    let purgeable: Double?
 
     var freeBytes: Double {
         max(0, (total ?? 0) - (used ?? 0))
@@ -144,4 +156,27 @@ struct ProcessSample: Decodable {
     let cpu: Double?
     let memory: Double?
     let memoryBytes: Double?
+}
+
+struct ZombieParent: Decodable {
+    let pid: Double?
+    let name: String?
+    let count: Double?
+}
+
+struct ProcessWatchInfo: Decodable {
+    let enabled: Bool?
+    let cpuThreshold: Double?
+    let window: String?
+}
+
+struct ProcessAlertInfo: Decodable {
+    let pid: Double?
+    let name: String?
+    let command: String?
+    let cpu: Double?
+    let threshold: Double?
+    let window: String?
+    let triggeredAt: String?
+    let status: String?
 }

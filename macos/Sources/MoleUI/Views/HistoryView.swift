@@ -24,7 +24,7 @@ struct HistoryView: View {
             } else {
                 summarySection
                 sessionsSection
-                if !model.deletions.isEmpty {
+                if !model.displayedDeletions.isEmpty {
                     deletionsSection
                 }
             }
@@ -32,13 +32,26 @@ struct HistoryView: View {
         .formStyle(.grouped)
         .navigationTitle("历史记录")
         .navigationSubtitle("只读取本地的 Mole 操作日志")
+        .searchable(text: $model.query, placement: .toolbar, prompt: "搜索命令、状态或路径")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Picker("数量", selection: $model.limit) {
+                    Text("最近 50 条").tag(50)
+                    Text("最近 100 条").tag(100)
+                    Text("最近 200 条").tag(200)
+                }
+                .pickerStyle(.menu)
+                .help("读取的历史记录数量")
+                .disabled(model.isLoading)
+
                 Button("刷新", systemImage: "arrow.clockwise") {
                     Task { await model.load(bridge: bridge) }
                 }
                 .disabled(model.isLoading)
             }
+        }
+        .onChange(of: model.limit) { _, _ in
+            Task { await model.load(bridge: bridge) }
         }
         .task { await model.loadIfNeeded(bridge: bridge) }
     }
@@ -60,8 +73,14 @@ struct HistoryView: View {
                 Text("运行 Mole 的清理、卸载或优化命令后，活动摘要会显示在这里。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+            } else if model.displayedSessions.isEmpty {
+                Label("没有匹配的记录", systemImage: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                Text("换一个命令名、日期、状态或路径关键词。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             } else {
-                ForEach(Array(model.sessions.prefix(50).enumerated()), id: \.offset) { _, session in
+                ForEach(Array(model.displayedSessions.enumerated()), id: \.offset) { _, session in
                     sessionRow(session)
                 }
             }
@@ -106,7 +125,7 @@ struct HistoryView: View {
 
     private var deletionsSection: some View {
         Section("最近移入废纸篓") {
-            ForEach(Array(model.deletions.prefix(10).enumerated()), id: \.offset) { _, deletion in
+            ForEach(Array(model.displayedDeletions.prefix(20).enumerated()), id: \.offset) { _, deletion in
                 HStack(spacing: 10) {
                     Image(systemName: "trash")
                         .foregroundStyle(.secondary)

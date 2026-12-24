@@ -36,15 +36,43 @@ MOLEUI_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 ## 已实现功能
 
 - **系统概览** — 实时读取 `mo status --watch --interval 2s` 的 JSON 流：
-  健康评分、CPU、内存、磁盘、网络、电池和占用最高的进程。
+  健康评分、CPU（含性能核/能效核与全部核心）、GPU、内存、磁盘 I/O 与
+  废纸篓、各网络接口、电池、温度/风扇/供电、僵尸进程诊断和占用最高的进程。
 - **磁盘空间** — 使用 `mo analyze --json <folder>` 显示容量条、文件夹逐级
   下钻和大文件列表。双击交互由点击列表行触发。
-- **活动** — 通过 `mo history --json --limit 100` 查看会话记录以及最近的
-  废纸篓条目。
+- **应用卸载** — 使用 `mo uninstall --list` 读取已安装应用，可按名称、
+  Bundle ID 或路径搜索并按大小或名称排序。选中应用后会自动运行只读的
+  `mo uninstall --json-plan -- <app_path>`，选择有 350ms 防抖，切换应用会取消
+  旧预览；本次会话会复用已生成计划，刷新列表会清空缓存。列表支持多选
+  （Command 点按逐项加减，Shift 点按连续选择），一次为所选应用生成整体计划。
+  计划以原生列表显示应用、自动发现的残留、个人数据的选中/保留状态和仅审阅
+  项目，并可逐项切换每个应用的个人数据。“卸载”会先显示确认框，再由
+  `mo uninstall --apply-plan <fingerprint> --select-data <app:indices>` 重新扫描
+  并校验整体计划指纹，通过后直接在 App 内移入废纸篓。
+  需要管理员权限、Homebrew cask、应用正在运行或计划不支持的场景会说明原因，
+  并继续使用“在终端中卸载”。在终端中仍可逐项调整个人数据并由 Mole CLI 完成
+  确认和授权。
+- **活动** — 通过 `mo history --json --limit N` 查看最近 50 / 100 / 200 个
+  会话以及最近的废纸篓条目，可搜索命令名称、日期、状态和路径。
+- **Touch ID** — 通过 `mo touchid status --json` 显示 sudo 的 Touch ID 状态；
+  启用或禁用会修改系统 sudo 配置，因此仍通过“终端”由你完成管理员确认。
+- **配置** — 提供 `clean --whitelist`、`optimize --whitelist`、`purge --paths`、
+  `clean --external <volume>` 和 shell `completion` 的入口；这些交互式 CLI
+  流程仍在“终端”中完成。
 - **清理与工具** — 在原生日志控制台中运行只读预览（`clean --dry-run`、
-  `optimize --dry-run`、`purge --dry-run`、`installer --dry-run`、
-  `slim --dry-run`）。实际写入操作会在 Terminal 中打开 `.command`，完整保留
-  Mole 自身的确认和 sudo 流程。
+  `optimize --json-plan`、`purge --dry-run`、`installer --json-plan`、
+  `slim --json-plan`）。`optimize --json-plan` 的预览会解析为原生任务列表，
+  显示将执行、无需处理、跳过、不可用、需留意和失败的结果，并可展开原始日志。
+  优化计划可在确认后通过 `optimize --apply-plan <fingerprint>` 重新校验并在
+  App 内执行；如果计划变化或预览有失败任务则拒绝。`installer --json-plan`
+  会列出可清理的安装包，App 原生勾选后通过 `installer --apply-plan <fingerprint>
+  --select <indices>` 重新校验并永久删除所选文件。`slim --json-plan` 会列出
+  可瘦身的通用应用，App 勾选后通过 `slim --apply-plan <fingerprint> --select
+  <indices>` 重新校验并执行；原 CLI 的副本签名/Gatekeeper 校验逻辑保持不变。
+  `clean --dry-run` 与 `purge --dry-run` 也可在 App 内确认后，分别通过内置 CLI
+  的 `clean` / `purge --yes` 重新扫描并执行；终端交互入口仍保留为兜底。
+  其他写入操作仍会在 Terminal 中打开 `.command`，完整保留 Mole 自身的确认和
+  sudo 流程。
 
 应用不会调用 `mo update`，也不会尝试替换用户已安装的 Mole。内置的 CLI 是这个
 fork 自己的副本。
@@ -82,7 +110,17 @@ git push --force-with-lease origin moleui
 
 - `mo status --watch --interval 2s`（NDJSON）
 - `mo analyze --json -- <folder>`
-- `mo history --json --limit 100`
+- `mo uninstall --list`（JSON）
+- `mo uninstall --json-plan -- <uninstall_name>`（结构化只读计划）
+- `mo uninstall --apply-plan <fingerprint> -- <uninstall_name>`（校验计划后执行）
+- `mo history --json --limit N`
+- `mo touchid status --json`
+- `mo optimize --json-plan`（只读结构化任务计划）
+- `mo optimize --apply-plan <fingerprint>`（校验计划后执行）
+- `mo installer --json-plan`（只读安装包候选列表）
+- `mo installer --apply-plan <fingerprint> --select <indices>`（校验后清理所选）
+- `mo slim --json-plan`（只读可瘦身应用列表）
+- `mo slim --apply-plan <fingerprint> --select <indices>`（校验后瘦身所选）
 
 如果上游更改了其中任一字段，请更新 `Sources/MoleUI/Models/` 中对应的
 `Decodable` 模型。缺失的 JSON 字段为可选并显示为 `—`；未知字段会被
@@ -94,7 +132,8 @@ git push --force-with-lease origin moleui
   完全磁盘访问权限（Full Disk Access）；如果内置 CLI 需要扫描受保护位置，请
   在“系统设置”中授予。
 - `status --watch` 是一个长期运行的子进程。退出应用即可停止它。
-- 写入命令有意保留在 Terminal 中执行。未来的 GUI 写入流程应增加结构化的 CLI
-  计划/审批协议，而不是解析 ANSI 文本。
+- 卸载使用结构化的 CLI 计划/审批协议：App 只展示计划，用户确认后由 CLI
+  重新校验计划指纹和原有安全边界，再执行移入废纸篓。需要额外权限、逐项调整
+  个人数据或其他尚无结构化协议的写入操作仍保留在“终端”中执行。
 - 这不是官方 Mole Mac 应用。请参阅根目录的 `TRADEMARK.md`；公开分发时请使用
   独立的产品名称和图标。

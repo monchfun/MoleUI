@@ -25,6 +25,7 @@ unset _mole_src _mole_dir
 
 source "$SCRIPT_DIR/lib/uninstall/review.sh"
 source "$SCRIPT_DIR/lib/uninstall/config_refs.sh"
+source "$SCRIPT_DIR/lib/uninstall/plan.sh"
 
 # Batch uninstall with a single confirmation.
 
@@ -2663,6 +2664,105 @@ _batch_preview_and_confirm() {
     # _uninstall_print_preview_paths.
     local -a _MOLE_PREVIEW_SIZE_KEYS=() _MOLE_PREVIEW_SIZE_VALS=()
     _uninstall_prepare_data_review || return $?
+
+    if [[ "${MOLE_UNINSTALL_PLAN_MODE:-}" == "json" ]]; then
+        _uninstall_publish_json_plan || return 1
+        return 4
+    fi
+    if [[ -n "${MOLE_UNINSTALL_APPLY_FINGERPRINT:-}" ]]; then
+        local apply_block="" current_fingerprint=""
+        apply_block=$(_uninstall_plan_apply_block_code) || return 1
+        if [[ -n "$apply_block" ]]; then
+            log_error "This uninstall plan cannot be applied in-app ($apply_block); no apps were removed"
+            log_info "Return to MoleUI to review the reason, or run mo uninstall in an interactive terminal"
+            return 3
+        fi
+        current_fingerprint=$(_uninstall_plan_fingerprint) || {
+            log_error "Could not verify the reviewed uninstall plan; no apps were removed"
+            return 3
+        }
+        if [[ "$current_fingerprint" != "$MOLE_UNINSTALL_APPLY_FINGERPRINT" ]]; then
+            log_error "The uninstall plan changed after review; no apps were removed"
+            log_info "Return to MoleUI to review the new plan, or run mo uninstall in an interactive terminal"
+            return 3
+        fi
+        if [[ "${MOLE_UNINSTALL_SELECT_DATA+x}" == "x" ]]; then
+            local _selected_data_arg="${MOLE_UNINSTALL_SELECT_DATA}"
+            local -a _selected_data_tokens=() _empty_marked_apps=() _app_has_data=()
+            local _token _app_index _data_index _personal_line _selected_path _line_index
+            local _seen_data_pairs="," _app_count=${#app_details[@]} _ai
+            _review_selected_paths=()
+            if [[ -n "$_selected_data_arg" ]]; then
+                IFS=',' read -r -a _selected_data_tokens <<< "$_selected_data_arg"
+            fi
+            for ((_ai = 0; _ai < _app_count; _ai++)); do
+                _empty_marked_apps[_ai]=0
+                _app_has_data[_ai]=0
+            done
+            for _token in "${_selected_data_tokens[@]+"${_selected_data_tokens[@]}"}"; do
+                if [[ -z "$_token" ]]; then
+                    log_error "Empty personal-data selection token; no apps were removed"
+                    return 3
+                fi
+                if [[ "$_token" == *:* ]]; then
+                    _app_index="${_token%%:*}"
+                    _data_index="${_token#*:}"
+                elif [[ $_app_count -eq 1 ]]; then
+                    _app_index=0
+                    _data_index="$_token"
+                else
+                    log_error "Personal-data selection must name an application index: $_token; no apps were removed"
+                    return 3
+                fi
+                if [[ ! "$_app_index" =~ ^[0-9]+$ ]] || [[ $_app_index -ge $_app_count ]]; then
+                    log_error "Invalid personal-data application index: $_app_index; no apps were removed"
+                    return 3
+                fi
+                if [[ -z "$_data_index" ]]; then
+                    if [[ "${_empty_marked_apps[$_app_index]}" == "1" || "${_app_has_data[$_app_index]}" == "1" ]]; then
+                        log_error "Conflicting personal-data selection for application $_app_index; no apps were removed"
+                        return 3
+                    fi
+                    _empty_marked_apps[_app_index]=1
+                    continue
+                fi
+                if [[ ! "$_data_index" =~ ^[0-9]+$ ]] || [[ "${_empty_marked_apps[$_app_index]}" == "1" ]]; then
+                    log_error "Invalid personal-data selection for application $_app_index: $_token; no apps were removed"
+                    return 3
+                fi
+                case "$_seen_data_pairs" in
+                    *",${_app_index}:${_data_index},"*)
+                        log_error "Duplicate personal-data selection: $_token; no apps were removed"
+                        return 3
+                        ;;
+                esac
+                _seen_data_pairs+="${_app_index}:${_data_index},"
+                _line_index=0
+                _selected_path=""
+                while IFS= read -r _personal_line; do
+                    [[ -n "$_personal_line" ]] || continue
+                    if [[ $_line_index -eq $_data_index ]]; then
+                        _selected_path="$_personal_line"
+                        break
+                    fi
+                    _line_index=$((_line_index + 1))
+                done <<< "${_review_personal_files[$_app_index]:-}"
+                if [[ -z "$_selected_path" ]]; then
+                    log_error "Personal-data selection index is out of range: $_token; no apps were removed"
+                    return 3
+                fi
+                _app_has_data[_app_index]=1
+                _review_selected_paths+=("$_selected_path")
+            done
+            _uninstall_apply_data_selection || {
+                log_error "Could not apply the selected personal-data list; no apps were removed"
+                return 3
+            }
+        fi
+        log_info "Reviewed uninstall plan verified."
+        export MOLE_UNINSTALL_MODE=1
+        return 0
+    fi
     while true; do
         local size_display=$(bytes_to_human "$((total_estimated_size * 1024))")
 
@@ -3762,6 +3862,12 @@ batch_uninstall_applications() {
     fi
 
     if [[ ${#app_details[@]} -eq 0 ]]; then
+        if [[ "${MOLE_UNINSTALL_PLAN_MODE:-}" == "json" ]]; then
+            local _plan_rc=0
+            _uninstall_publish_json_plan || _plan_rc=$?
+            _abort_uninstall_batch
+            return "$_plan_rc"
+        fi
         _abort_uninstall_batch
         return 1
     fi

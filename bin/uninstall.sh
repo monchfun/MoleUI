@@ -2192,6 +2192,38 @@ uninstall_app_index_for_path() {
     return 1
 }
 
+# A --json-plan request may pass one exact bundle path from the app inventory.
+# For a normal top-level app bundle this avoids re-running the whole inventory
+# scan just to rediscover the same row. Anything unusual (non-standard receipt
+# path, symlink, failed eligibility probe) falls back to the full scan below.
+uninstall_try_direct_json_plan_app() {
+    local typed="$1" path dir app_dir app_name bundle_id display_name matched=false
+    uninstall_query_is_path "$typed" || return 1
+    [[ "$typed" == "~/"* ]] && typed="$HOME/${typed#"~/"}"
+    while [[ "$typed" == */ && "$typed" != "/" ]]; do typed="${typed%/}"; done
+    [[ "$typed" == /* && -d "$typed" && ! -L "$typed" ]] || return 1
+    path="$typed"
+    dir="${path%/*}"
+
+    while IFS= read -r app_dir; do
+        [[ -n "$app_dir" && -d "$app_dir" ]] || continue
+        if [[ "$dir" -ef "$app_dir" ]]; then
+            matched=true
+            break
+        fi
+    done < <(uninstall_print_app_search_dirs)
+    [[ "$matched" == "true" ]] || return 1
+    uninstall_should_skip_app_path "$path" && return 1
+
+    app_name="${path##*/}"
+    app_name="${app_name%.[aA][pP][pP]}"
+    bundle_id=$(uninstall_resolve_eligible_bundle_id "$path" "") || return 1
+    display_name=$(uninstall_resolve_display_name "$path" "$app_name") || return 1
+    [[ -n "$bundle_id" && -n "$display_name" ]] || return 1
+    selected_apps=("0|$path|$display_name|$bundle_id||Today|0")
+    return 0
+}
+
 match_apps_by_name() {
     # A blank word is a substring of every name, so it would select every app.
     local -a search_terms=()
@@ -2755,7 +2787,8 @@ main() {
 
     # Parse flags and collect app name arguments
     local -a app_name_args=()
-    local list_mode=0 arg
+    local list_mode=0 arg json_plan_mode=0 apply_plan_fingerprint=""
+    local selected_data_arg="" has_selected_data=0
     while [[ $# -gt 0 ]]; do
         arg="$1"
         shift
@@ -2786,6 +2819,26 @@ main() {
             "--list")
                 list_mode=1
                 ;;
+            "--json-plan")
+                json_plan_mode=1
+                ;;
+            "--apply-plan")
+                if [[ $# -eq 0 ]]; then
+                    echo "--apply-plan requires the plan fingerprint from --json-plan." >&2
+                    exit 1
+                fi
+                apply_plan_fingerprint="$1"
+                shift
+                ;;
+            "--select-data")
+                if [[ $# -eq 0 ]]; then
+                    echo "--select-data requires a comma-separated list of personal-data indices (or an empty string for none)." >&2
+                    exit 1
+                fi
+                selected_data_arg="$1"
+                has_selected_data=1
+                shift
+                ;;
             "--whitelist")
                 echo "Unknown uninstall option: $arg" >&2
                 echo "Whitelist management is currently supported by: mo clean --whitelist / mo optimize --whitelist" >&2
@@ -2803,6 +2856,44 @@ main() {
         esac
     done
 
+    if [[ $json_plan_mode -eq 1 && -n "$apply_plan_fingerprint" ]]; then
+        echo "--json-plan and --apply-plan cannot be combined." >&2
+        exit 1
+    fi
+    if [[ $list_mode -eq 1 && ($json_plan_mode -eq 1 || -n "$apply_plan_fingerprint") ]]; then
+        echo "--list cannot be combined with --json-plan or --apply-plan." >&2
+        exit 1
+    fi
+    if [[ $json_plan_mode -eq 1 || -n "$apply_plan_fingerprint" ]]; then
+        if [[ ${#app_name_args[@]} -eq 0 ]]; then
+            echo "--json-plan and --apply-plan require an application name or path." >&2
+            exit 1
+        fi
+        if [[ "${MOLE_UNINSTALL_WITH_DATA:-own}" != "own" ||
+            "${MOLE_DELETE_MODE:-trash}" != "trash" ]]; then
+            echo "Structured uninstall plans support the default personal-data selection and Trash only." >&2
+            echo "Use mo uninstall in an interactive terminal for --with-data, --keep-data, or --permanent." >&2
+            exit 1
+        fi
+    fi
+    if [[ -n "$apply_plan_fingerprint" ]]; then
+        if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
+            echo "--apply-plan cannot be combined with --dry-run." >&2
+            exit 1
+        fi
+        case "$apply_plan_fingerprint" in
+            "" | *[!0-9a-f]*) echo "--apply-plan requires a lowercase SHA-256 fingerprint from --json-plan." >&2; exit 1 ;;
+        esac
+        if [[ ${#apply_plan_fingerprint} -ne 64 ]]; then
+            echo "--apply-plan requires a 64-character SHA-256 fingerprint." >&2
+            exit 1
+        fi
+    fi
+    if [[ $has_selected_data -eq 1 && -z "$apply_plan_fingerprint" ]]; then
+        echo "--select-data can only be used with --apply-plan." >&2
+        exit 1
+    fi
+
     # --list short-circuits before any destructive code. Read-only path:
     # scan, resolve uninstall names, print table or JSON, exit 0.
     if [[ $list_mode -eq 1 ]]; then
@@ -2810,9 +2901,25 @@ main() {
         return $?
     fi
 
+    if [[ $json_plan_mode -eq 1 ]]; then
+        # A structured plan is a read-only query. Keep stdout for the JSON
+        # payload and route human diagnostics to stderr.
+        export MOLE_UNINSTALL_PLAN_MODE="json"
+        export MOLE_DRY_RUN=1
+        exec 4>&1
+        exec 1>&2
+    elif [[ -n "$apply_plan_fingerprint" ]]; then
+        export MOLE_UNINSTALL_APPLY_FINGERPRINT="$apply_plan_fingerprint"
+        if [[ $has_selected_data -eq 1 ]]; then
+            export MOLE_UNINSTALL_SELECT_DATA="$selected_data_arg"
+        fi
+    fi
+
     # Opened only after flags are parsed: --dry-run must reach the marker, and
     # --help, --list and a rejected flag change nothing worth a session.
-    log_operation_session_start "uninstall"
+    if [[ $json_plan_mode -ne 1 ]]; then
+        log_operation_session_start "uninstall"
+    fi
 
     hide_cursor
     if [[ "${MOLE_DRY_RUN:-0}" == "1" ]]; then
@@ -2822,24 +2929,28 @@ main() {
 
     # Direct uninstall by app name
     if [[ ${#app_name_args[@]} -gt 0 ]]; then
-        local apps_file=""
-        if ! apps_file=$(scan_applications); then
-            uninstall_abort "could not complete the application scan"
-            return 1
-        fi
-        if [[ ! -f "$apps_file" ]]; then
-            uninstall_abort "application scan produced no list"
-            return 1
-        fi
-        if ! load_applications "$apps_file"; then
-            rm -f "$apps_file" "${apps_file}.inventory" # SAFE: exact scan output and inventory sidecar
-            uninstall_abort "no applications available for uninstallation"
-            return 1
-        fi
+        local apps_file="" MOLE_UNINSTALL_NAME_AMBIGUOUS=false
+        if [[ $json_plan_mode -eq 1 && ${#app_name_args[@]} -eq 1 ]] &&
+            uninstall_try_direct_json_plan_app "${app_name_args[0]}"; then
+            :
+        else
+            if ! apps_file=$(scan_applications); then
+                uninstall_abort "could not complete the application scan"
+                return 1
+            fi
+            if [[ ! -f "$apps_file" ]]; then
+                uninstall_abort "application scan produced no list"
+                return 1
+            fi
+            if ! load_applications "$apps_file"; then
+                rm -f "$apps_file" "${apps_file}.inventory" # SAFE: exact scan output and inventory sidecar
+                uninstall_abort "no applications available for uninstallation"
+                return 1
+            fi
 
-        local MOLE_UNINSTALL_NAME_AMBIGUOUS=false
-        match_apps_by_name "${app_name_args[@]}"
-        rm -f "$apps_file" "${apps_file}.inventory" # SAFE: exact scan output and inventory sidecar
+            match_apps_by_name "${app_name_args[@]}"
+            rm -f "$apps_file" "${apps_file}.inventory" # SAFE: exact scan output and inventory sidecar
+        fi
 
         if [[ ${#selected_apps[@]} -eq 0 ]]; then
             show_cursor
