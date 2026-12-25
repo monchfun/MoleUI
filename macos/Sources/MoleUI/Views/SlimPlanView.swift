@@ -75,7 +75,7 @@ struct SlimPlanView: View {
                                 } label: {
                                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                                         Image(systemName: selected ? "checkmark.square.fill" : "square")
-                                            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                                            .foregroundStyle(selected ? MoleTheme.neutral : Color.secondary)
                                             .font(.title3)
                                             .frame(width: 22)
                                         VStack(alignment: .leading, spacing: 2) {
@@ -87,7 +87,6 @@ struct SlimPlanView: View {
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
                                                 .truncationMode(.middle)
-                                                .help(candidate.path)
                                         }
                                         Spacer(minLength: 8)
                                         VStack(alignment: .trailing, spacing: 2) {
@@ -106,7 +105,7 @@ struct SlimPlanView: View {
                                     .padding(.horizontal, 4)
                                     .contentShape(Rectangle())
                                     .background(
-                                        selected ? Color.accentColor.opacity(0.08) : Color.clear,
+                                        selected ? MoleTheme.neutral.opacity(0.08) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 6)
                                     )
                                 }
@@ -126,7 +125,6 @@ struct SlimPlanView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
-                        .help(fingerprint)
                 }
             }
             .padding(6)

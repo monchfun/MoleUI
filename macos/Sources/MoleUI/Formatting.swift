@@ -73,11 +73,50 @@ enum ByteSizeParser {
     }
 }
 
+func usageColor(_ percent: Double?) -> Color {
+    guard let percent, (0...100).contains(percent) else { return MoleTheme.neutral }
+    switch percent {
+    case 85...: return MoleTheme.danger
+    case 60...: return MoleTheme.warning
+    default: return MoleTheme.positive
+    }
+}
+
+func diskUsageColor(_ disk: DiskInfo?) -> Color {
+    guard let disk, let percent = disk.usedPercent, (0...100).contains(percent) else {
+        return MoleTheme.neutral
+    }
+    // Match the low-space condition used by the bundled status collector.
+    if percent >= 90, let total = disk.total, let used = disk.used,
+       total > 0, used >= 0, total - used < 30_000_000_000 {
+        return MoleTheme.danger
+    }
+    return percent >= 80 ? MoleTheme.warning : MoleTheme.positive
+}
+
+func batteryLevelColor(_ percent: Double?) -> Color {
+    guard let percent, percent.isFinite else { return MoleTheme.neutral }
+    switch percent {
+    case ..<20: return MoleTheme.danger
+    case ..<50: return MoleTheme.warning
+    default: return MoleTheme.positive
+    }
+}
+
+func temperatureColor(_ celsius: Double?) -> Color {
+    guard let celsius, celsius.isFinite, celsius > 0 else { return MoleTheme.neutral }
+    switch celsius {
+    case 85...: return MoleTheme.danger
+    case 65...: return MoleTheme.warning
+    default: return MoleTheme.positive
+    }
+}
+
 func scoreColor(_ score: Int) -> Color {
     switch score {
-    case 80...: return .green
-    case 60..<80: return .orange
-    default: return .red
+    case 70...: return MoleTheme.positive
+    case 50..<70: return MoleTheme.warning
+    default: return MoleTheme.danger
     }
 }
 
@@ -92,9 +131,10 @@ func pressureLabel(_ raw: String?) -> String {
 
 func pressureColor(_ raw: String?) -> Color {
     switch raw?.lowercased() {
-    case "warn", "warning": return .orange
-    case "critical": return .red
-    default: return .green
+    case "ok", "normal": return MoleTheme.positive
+    case "warn", "warning": return MoleTheme.warning
+    case "critical": return MoleTheme.danger
+    default: return MoleTheme.neutral
     }
 }
 

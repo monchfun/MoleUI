@@ -50,11 +50,26 @@ mkdir -p "$STAGE_DIR/bin" "$BUILD_DIR/go-mod" "$BUILD_DIR/go-cache"
 )
 
 printf '==> Building SwiftUI app\n'
-(
-    cd "$MACOS_DIR"
-    swift build -c release
-)
-BIN_DIR="$(cd "$MACOS_DIR" && swift build -c release --show-bin-path)"
+build_ui() {
+    (cd "$MACOS_DIR" && swift build -c release "$@")
+    BIN_DIR="$(cd "$MACOS_DIR" && swift build -c release "$@" --show-bin-path)"
+}
+
+# SwiftBuild can record the deployment target as the SDK, opting out of
+# macOS 26's native appearance. Retry only affected builds, without raising minOS.
+linked_sdk_major() {
+    xcrun vtool -show-build "$BIN_DIR/MoleUI" | awk '$1 == "sdk" { print int($2) }'
+}
+
+build_ui
+if [[ "$(linked_sdk_major)" -lt 26 ]]; then
+    echo "==> Retrying with native SwiftPM to link against the current macOS SDK"
+    build_ui --build-system native --scratch-path "$BUILD_DIR/native"
+    if [[ "$(linked_sdk_major)" -lt 26 ]]; then
+        echo "MoleUI requires the macOS 26 SDK or newer. Select Xcode 26+ and rerun this script." >&2
+        exit 1
+    fi
+fi
 if [[ ! -x "$BIN_DIR/MoleUI" ]]; then
     echo "Swift build did not produce $BIN_DIR/MoleUI" >&2
     exit 1

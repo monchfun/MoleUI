@@ -9,6 +9,7 @@ struct MoleUIApp: App {
             ContentView()
                 .environmentObject(bridge)
         }
-        .defaultSize(width: 1280, height: 820)
+        .defaultSize(width: 1320, height: 860)
+        .windowStyle(.hiddenTitleBar)
     }
 }

@@ -279,7 +279,7 @@ final class ContractDecodingTests: XCTestCase {
 
         XCTAssertEqual(model.apps.count, 2)
         XCTAssertEqual(model.visibleApps.map(\.displayName), ["Other", "Demo App"])
-        XCTAssertEqual(model.selectedApp?.displayName, "Other")
+        XCTAssertTrue(model.selectedIDs.isEmpty)
         XCTAssertFalse(model.canUninstallSelected)
         XCTAssertEqual(model.autoPreviewGeneration, 1)
         XCTAssertFalse(model.hasPreviewForSelectedApp)
@@ -780,6 +780,7 @@ final class ContractDecodingTests: XCTestCase {
         let bridge = MoleBridge(cliRoot: directory)
         let model = UninstallViewModel()
         await model.load(bridge: bridge)
+        model.select(try XCTUnwrap(model.apps.first).id)
         model.autoPreviewIfNeeded(bridge: bridge)
         for _ in 0..<300 where model.isPreviewing {
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -832,6 +833,7 @@ final class ContractDecodingTests: XCTestCase {
         let bridge = MoleBridge(cliRoot: directory)
         let model = UninstallViewModel()
         await model.load(bridge: bridge)
+        model.select(try XCTUnwrap(model.apps.first).id)
         model.autoPreviewIfNeeded(bridge: bridge)
         for _ in 0..<300 where model.isPreviewing {
             try await Task.sleep(nanoseconds: 10_000_000)

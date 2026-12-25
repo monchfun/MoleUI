@@ -32,7 +32,6 @@ struct OptimizePlanView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
-                        .help(fingerprint)
                 }
 
                 Divider()

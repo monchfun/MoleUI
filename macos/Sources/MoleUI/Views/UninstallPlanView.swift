@@ -1,97 +1,6 @@
 import SwiftUI
 
-struct UninstallPlanView: View {
-    let plan: UninstallPlan
-    let personalSelections: [Int: Set<Int>]
-    let onTogglePersonal: (Int, Int) -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                planSummary
-
-                if let block = plan.applyBlockCode, let message = plan.applyBlockMessage {
-                    Label(message, systemImage: "info.circle")
-                        .font(.callout)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                        .accessibilityLabel("不能在 App 内直接卸载：\(message)")
-                        .accessibilityHint(block)
-                }
-
-                ForEach(Array(plan.applicationList.enumerated()), id: \.element.id) { offset, app in
-                    let appIndex = app.index ?? offset
-                    PlannedApplicationView(
-                        app: app,
-                        appIndex: appIndex,
-                        selectedPersonalIndices: personalSelections[appIndex] ?? [],
-                        onTogglePersonal: onTogglePersonal
-                    )
-                }
-
-                if !plan.unsupportedList.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("需要其他方式处理", systemImage: "exclamationmark.triangle")
-                            .font(.headline)
-                            .foregroundStyle(.orange)
-                        ForEach(plan.unsupportedList) { item in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.displayName)
-                                    .font(.callout)
-                                    .fontWeight(.medium)
-                                Text(item.reasonText)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                if plan.applicationList.isEmpty && plan.unsupportedList.isEmpty {
-                    Text("Mole CLI 没有返回可移除的应用。")
-                        .foregroundStyle(.secondary)
-                }
-
-                Divider()
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("个人数据默认选择：\(plan.dataSelectionLabel)", systemImage: "person.crop.circle")
-                    Label("处理方式：\(plan.deleteModeLabel)", systemImage: "trash")
-                    if let fingerprint = plan.planFingerprint, !fingerprint.isEmpty {
-                        Text("计划指纹 \(fingerprint.prefix(12))…")
-                            .textSelection(.enabled)
-                            .help(fingerprint)
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var planSummary: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Label(
-                "\(plan.applicationList.count) 个应用 · \(plan.selectedFileCount(using: personalSelections)) 项将移除",
-                systemImage: "doc.on.doc"
-            )
-            .font(.callout)
-            .fontWeight(.medium)
-            Spacer(minLength: 8)
-            Text(MetricFormat.bytes(plan.totalSizeBytes))
-                .font(.callout)
-                .fontWeight(.semibold)
-                .monospacedDigit()
-        }
-    }
-}
-
-private struct PlannedApplicationView: View {
+struct PlannedApplicationView: View {
     let app: UninstallPlannedApplication
     let appIndex: Int
     let selectedPersonalIndices: Set<Int>
@@ -99,16 +8,6 @@ private struct PlannedApplicationView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(app.displayName)
-                    .font(.headline)
-                Spacer(minLength: 8)
-                Text(MetricFormat.bytes(app.sizeBytes))
-                    .font(.callout)
-                    .fontWeight(.medium)
-                    .monospacedDigit()
-            }
-
             if !statusBadges.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(statusBadges, id: \.0) { item in
@@ -152,18 +51,16 @@ private struct PlannedApplicationView: View {
                     ForEach(Array(app.personalPaths.enumerated()), id: \.element.id) { offset, item in
                         let index = item.index ?? offset
                         let selected = selectedPersonalIndices.contains(index)
-                        Button {
+                        Toggle(isOn: Binding(get: { selected }, set: { _ in
                             onTogglePersonal(appIndex, index)
-                        } label: {
+                        })) {
                             plannedRow(
-                                icon: selected ? "checkmark.circle.fill" : "circle",
-                                color: selected ? .green : .secondary,
                                 path: item.path,
                                 suffix: selected ? "将移除" : "保留"
                             )
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .toggleStyle(.checkbox)
                     }
                     Text("点按个人数据项可切换移除或保留；App 仅在能安全执行时允许调整。")
                         .font(.caption2)
@@ -210,9 +107,7 @@ private struct PlannedApplicationView: View {
                     .foregroundStyle(.orange)
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var statusBadges: [(String, String, Color)] {
@@ -229,11 +124,13 @@ private struct PlannedApplicationView: View {
         return badges
     }
 
-    private func plannedRow(icon: String, color: Color, path: String, suffix: String) -> some View {
+    private func plannedRow(icon: String? = nil, color: Color = .secondary, path: String, suffix: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: icon)
-                .foregroundStyle(color)
-                .frame(width: 14)
+            if let icon {
+                Image(systemName: icon)
+                    .foregroundStyle(color)
+                    .frame(width: 14)
+            }
             Text((path as NSString).abbreviatingWithTildeInPath)
                 .font(.caption)
                 .textSelection(.enabled)

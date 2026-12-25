@@ -20,7 +20,7 @@ struct TouchIDView: View {
                     } label: {
                         Label("在终端中启用", systemImage: "touchid")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .moleAction(prominent: true)
                     .disabled(model.isEnabled == true || model.isLoading || !bridge.isCLIAvailable)
 
                     Button {
@@ -28,7 +28,7 @@ struct TouchIDView: View {
                     } label: {
                         Label("在终端中禁用", systemImage: "touchid.slash")
                     }
-                    .buttonStyle(.bordered)
+                    .moleAction()
                     .disabled(model.isEnabled != true || model.isLoading || !bridge.isCLIAvailable)
 
                     if model.isLoading {
@@ -57,16 +57,12 @@ struct TouchIDView: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Touch ID")
-        .navigationSubtitle("查看并配置 sudo 的指纹认证")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("刷新", systemImage: "arrow.clockwise") {
-                    Task { await model.load(bridge: bridge) }
-                }
-                .disabled(model.isLoading)
+        .moleForm()
+        .moleToolbar {
+            Button("刷新", systemImage: "arrow.clockwise") {
+                Task { await model.load(bridge: bridge) }
             }
+            .disabled(model.isLoading)
         }
         .task { await model.load(bridge: bridge) }
     }

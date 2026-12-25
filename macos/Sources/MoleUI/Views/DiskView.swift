@@ -38,21 +38,17 @@ struct DiskView: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("磁盘")
-        .navigationSubtitle("浏览文件夹的磁盘空间占用")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if model.isScanning {
-                    Button("停止扫描", systemImage: "stop.circle") {
-                        model.cancelScan()
-                    }
-                } else {
-                    Button("重新扫描", systemImage: "arrow.clockwise") {
-                        model.scan(bridge: bridge)
-                    }
-                    .disabled(model.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .moleForm()
+        .moleToolbar {
+            if model.isScanning {
+                Button("停止扫描", systemImage: "stop.circle") {
+                    model.cancelScan()
                 }
+            } else {
+                Button("重新扫描", systemImage: "arrow.clockwise") {
+                    model.scan(bridge: bridge)
+                }
+                .disabled(model.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .task {
@@ -81,7 +77,7 @@ struct DiskView: View {
             Button("分析") {
                 model.scan(bridge: bridge)
             }
-            .buttonStyle(.borderedProminent)
+            .moleAction(prominent: true)
             .disabled(model.isScanning)
         }
 
@@ -191,7 +187,6 @@ struct DiskView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("在 Finder 中显示")
                 }
             }
         }
@@ -231,7 +226,6 @@ struct DiskView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(isDirectory ? "分析这个文件夹" : "在 Finder 中显示")
     }
 
     private func scanStatusLabel(_ status: String?) -> String {

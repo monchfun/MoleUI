@@ -189,21 +189,9 @@ final class UninstallViewModel: ObservableObject {
     }
 
     func reconcileSelection(notify: Bool = true, resetFeedback: Bool = true) {
-        reconcileSelection(notify: notify, resetFeedback: resetFeedback, selectFirstWhenEmpty: true)
-    }
-
-    private func reconcileSelection(
-        notify: Bool,
-        resetFeedback: Bool,
-        selectFirstWhenEmpty: Bool
-    ) {
         guard !isApplying else { return }
-        let visibleApps = visibleApps
         let visibleIDs = Set(visibleApps.map(\.id))
-        var next = selectedIDs.intersection(visibleIDs)
-        if next.isEmpty, selectFirstWhenEmpty, let first = visibleApps.first {
-            next = [first.id]
-        }
+        let next = selectedIDs.intersection(visibleIDs)
         guard next != selectedIDs else { return }
         clearPreview()
         if resetFeedback {

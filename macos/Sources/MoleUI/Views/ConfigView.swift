@@ -19,7 +19,7 @@ struct ConfigView: View {
                     } label: {
                         Label("管理清理白名单…", systemImage: "checklist")
                     }
-                    .buttonStyle(.bordered)
+                    .moleAction()
                     .disabled(!bridge.isCLIAvailable)
 
                     Button {
@@ -27,7 +27,7 @@ struct ConfigView: View {
                     } label: {
                         Label("管理优化白名单…", systemImage: "checkmark.shield")
                     }
-                    .buttonStyle(.bordered)
+                    .moleAction()
                     .disabled(!bridge.isCLIAvailable)
                     Spacer()
                 }
@@ -42,7 +42,7 @@ struct ConfigView: View {
                 } label: {
                     Label("管理项目扫描路径…", systemImage: "folder.badge.gearshape")
                 }
-                .buttonStyle(.bordered)
+                .moleAction()
                 .disabled(!bridge.isCLIAvailable)
             }
 
@@ -61,7 +61,7 @@ struct ConfigView: View {
                     Button("选择卷…", systemImage: "externaldrive") {
                         chooseExternalVolume()
                     }
-                    .buttonStyle(.bordered)
+                    .moleAction()
                 }
                 .padding(.vertical, 4)
 
@@ -70,7 +70,7 @@ struct ConfigView: View {
                 } label: {
                     Label("在终端中清理外置卷", systemImage: "externaldrive.badge.minus")
                 }
-                .buttonStyle(.bordered)
+                .moleAction()
                 .disabled(externalVolumePath.isEmpty || !bridge.isCLIAvailable)
             }
 
@@ -83,7 +83,7 @@ struct ConfigView: View {
                 } label: {
                     Label("在终端中配置补全…", systemImage: "terminal")
                 }
-                .buttonStyle(.bordered)
+                .moleAction()
                 .disabled(!bridge.isCLIAvailable)
             }
 
@@ -99,9 +99,7 @@ struct ConfigView: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("配置")
-        .navigationSubtitle("管理交互式 Mole CLI 配置与附加维护入口")
+        .moleForm()
     }
 
     private func openInTerminal(_ arguments: [String], label: String) {

@@ -15,8 +15,6 @@ struct CommandCenterView: View {
             commandList
             consolePane
         }
-        .navigationTitle("工具")
-        .navigationSubtitle("预览并执行 Mole CLI 的维护命令")
         .alert("开始执行优化？", isPresented: $showsOptimizeConfirmation) {
             Button("取消", role: .cancel) {}
             Button("确认优化") {
@@ -71,11 +69,12 @@ struct CommandCenterView: View {
                 ForEach(model.commands) { command in
                     Label(command.title, systemImage: command.symbol)
                         .tag(command.id)
-                        .help(command.summary)
                 }
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(MoleTheme.surface)
         .disabled(model.isApplyingPlan)
         .frame(minWidth: 190, idealWidth: 220, maxWidth: 300)
     }
@@ -100,7 +99,7 @@ struct CommandCenterView: View {
                     } label: {
                         Label(model.optimizePlan == nil ? "运行预览" : "重新预览", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.bordered)
+                    .moleAction()
                     .disabled(model.isRunning || model.isApplyingPlan || !bridge.isCLIAvailable)
 
                     Button {
@@ -108,9 +107,8 @@ struct CommandCenterView: View {
                     } label: {
                         Label("应用优化", systemImage: "bolt.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .moleAction(prominent: true)
                     .disabled(!model.canApplyOptimizePlan || !bridge.isCLIAvailable)
-                    .help(model.optimizePlan?.applyBlockMessage ?? "重新校验优化计划后执行所有“将执行”任务")
 
                     if model.isRunning {
                         Button("停止预览") { model.stop() }
@@ -126,7 +124,7 @@ struct CommandCenterView: View {
                     } label: {
                         Label(model.installerPlan == nil ? "运行预览" : "重新预览", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.bordered)
+                    .moleAction()
                     .disabled(model.isRunning || model.isApplyingPlan || !bridge.isCLIAvailable)
 
                     Button {
@@ -134,10 +132,9 @@ struct CommandCenterView: View {
                     } label: {
                         Label("清理所选（\(model.installerSelection.count)）", systemImage: "trash")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .moleAction(prominent: true)
                     .tint(.red)
                     .disabled(!model.canApplyInstallerPlan || !bridge.isCLIAvailable)
-                    .help("重新校验候选列表后永久删除所选的安装包")
 
                     if model.isRunning {
                         Button("停止预览") { model.stop() }
@@ -153,7 +150,7 @@ struct CommandCenterView: View {
                     } label: {
                         Label(model.slimPlan == nil ? "运行预览" : "重新预览", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.bordered)
+                    .moleAction()
                     .disabled(model.isRunning || model.isApplyingPlan || !bridge.isCLIAvailable)
 
                     Button {
@@ -161,10 +158,9 @@ struct CommandCenterView: View {
                     } label: {
                         Label("瘦身所选（\(model.slimSelection.count)）", systemImage: "scissors")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .moleAction(prominent: true)
                     .tint(.red)
                     .disabled(!model.canApplySlimPlan || !bridge.isCLIAvailable)
-                    .help("重新校验候选应用后移除所选应用的 Intel 代码")
 
                     if model.isRunning {
                         Button("停止预览") { model.stop() }
@@ -180,7 +176,7 @@ struct CommandCenterView: View {
                     } label: {
                         Label("重新预览", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.bordered)
+                    .moleAction()
                     .disabled(model.isRunning || model.isApplyingPlan || !bridge.isCLIAvailable)
 
                     Button {
@@ -188,10 +184,9 @@ struct CommandCenterView: View {
                     } label: {
                         Label("在 App 内清理", systemImage: "trash")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .moleAction(prominent: true)
                     .tint(.red)
                     .disabled(!model.canApplyCleanOrPurge || !bridge.isCLIAvailable)
-                    .help("由 Mole CLI 重新扫描并执行，保留内置保护规则")
 
                     if model.isRunning {
                         Button("停止预览") { model.stop() }
@@ -207,7 +202,7 @@ struct CommandCenterView: View {
                     } label: {
                         Label("运行预览", systemImage: "play.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .moleAction(prominent: true)
                     .disabled(model.isRunning || !bridge.isCLIAvailable)
 
                     if model.isRunning {
@@ -221,9 +216,8 @@ struct CommandCenterView: View {
                 } label: {
                     Label("在终端中运行", systemImage: "terminal")
                 }
-                .buttonStyle(.bordered)
+                .moleAction()
                 .disabled(model.isRunning || model.isApplyingPlan || !bridge.isCLIAvailable)
-                .help("在终端中运行 \(model.liveCommandLine)，由 Mole CLI 完成确认和授权")
 
                 if model.isRunning || model.isApplyingPlan {
                     ProgressView()

@@ -5,38 +5,32 @@ struct UninstallView: View {
     @EnvironmentObject private var bridge: MoleBridge
     @ObservedObject var model: UninstallViewModel
     @State private var showsUninstallConfirmation = false
+    @State private var expandedIDs: Set<String> = []
 
     var body: some View {
-        HSplitView {
-            appBrowser
-            detailPane
-        }
-        .navigationTitle("应用卸载")
-        .navigationSubtitle("选择应用后自动生成只读卸载计划")
-        .searchable(text: $model.query, placement: .toolbar, prompt: "搜索应用、Bundle ID 或路径")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Picker("排序", selection: $model.sortOrder) {
-                    ForEach(UninstallSortOrder.allCases) { order in
-                        Text(order.title).tag(order)
-                    }
-                }
-                .pickerStyle(.menu)
-                .disabled(model.isApplying)
-                .help("应用列表排序方式")
-
-                Button("刷新", systemImage: "arrow.clockwise") {
-                    Task { await model.load(bridge: bridge) }
-                }
-                .disabled(model.isLoading || model.isApplying)
-                .help("重新读取已安装应用")
+        appBrowser
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !model.selectedIDs.isEmpty || shouldShowApplyOutput || model.actionMessage != nil {
+                selectionBar
             }
         }
+        .moleSearch($model.query, prompt: "搜索应用、Bundle ID 或路径")
+        .moleToolbar {
+            Picker("排序", selection: $model.sortOrder) {
+                ForEach(UninstallSortOrder.allCases) { order in
+                    Text(order.title).tag(order)
+                }
+            }
+            .disabled(model.isApplying)
+
+            Button("刷新", systemImage: "arrow.clockwise") {
+                Task { await model.load(bridge: bridge) }
+            }
+            .disabled(model.isLoading || model.isApplying)
+        }
         .onChange(of: model.query) { _, _ in model.reconcileSelection() }
-        .onChange(of: model.sortOrder) { _, _ in
-            // Changing the order does not invalidate a preview; keep the
-            // same application selected when it remains visible.
-            model.reconcileSelection()
+        .onChange(of: model.selectedIDs) { _, selected in
+            expandedIDs.formIntersection(selected)
         }
         .task { await model.loadIfNeeded(bridge: bridge) }
         .task(id: model.autoPreviewGeneration) {
@@ -57,13 +51,6 @@ struct UninstallView: View {
         } message: {
             Text(confirmationMessage)
         }
-    }
-
-    private var selection: Binding<Set<String>> {
-        Binding(
-            get: { model.selectedIDs },
-            set: { model.setSelection($0) }
-        )
     }
 
     private var confirmationTitle: String {
@@ -105,13 +92,6 @@ struct UninstallView: View {
                 Text(countText)
                     .foregroundStyle(.secondary)
                 Spacer()
-                if !model.selectedIDs.isEmpty, !model.isApplying {
-                    Button("清除选择") {
-                        model.setSelection([])
-                    }
-                    .controlSize(.small)
-                    .buttonStyle(.borderless)
-                }
             }
             .font(.caption)
             .padding(.horizontal, 12)
@@ -147,18 +127,19 @@ struct UninstallView: View {
                         Text("换一个名称、Bundle ID 或路径关键词。")
                     }
                 } else {
-                    List(selection: selection) {
-                        ForEach(model.visibleApps) { app in
-                            appRow(app)
-                                .tag(app.id)
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(model.visibleApps) { app in
+                                appRow(app)
+                            }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                     }
-                    .listStyle(.sidebar)
-                    .disabled(model.isApplying)
                 }
             }
         }
-        .frame(minWidth: 300, idealWidth: 350, maxWidth: 440)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var countText: String {
@@ -166,12 +147,10 @@ struct UninstallView: View {
             return model.isLoading ? "正在读取应用…" : "应用清单"
         }
         let visible = model.visibleApps.count
-        let selected = model.selectedIDs.count
-        let selectionSuffix = selected > 0 ? " · 已选 \(selected) 个" : ""
         if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "\(model.apps.count) 个应用\(selectionSuffix)"
+            return "\(model.apps.count) 个应用"
         }
-        return "显示 \(visible) / \(model.apps.count) 个应用\(selectionSuffix)"
+        return "显示 \(visible) / \(model.apps.count) 个应用"
     }
 
     @ViewBuilder
@@ -203,239 +182,199 @@ struct UninstallView: View {
     }
 
     private func appRow(_ app: UninstallApp) -> some View {
-        HStack(spacing: 10) {
-            AppIcon(path: app.path, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(app.displayName)
-                    .lineLimit(1)
-                Text(app.displayBundleID ?? app.sourceLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            Text(app.displaySize)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+        let selected = model.selectedIDs.contains(app.id)
+        let expanded = selected && expandedIDs.contains(app.id)
+        let planned = model.plan?.applicationList.enumerated().first { _, candidate in
+            guard let path = app.displayPath else { return false }
+            return candidate.path == path
         }
-        .padding(.vertical, 3)
-        .help(app.displayPath ?? app.displayName)
-    }
-
-    private var detailPane: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let message = model.actionMessage {
-                Label(message, systemImage: "checkmark.circle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.green)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-            }
-
-            if !model.selectedApps.isEmpty {
-                appDetail(model.selectedApps)
-            } else if model.isLoading {
-                ProgressView("正在读取已安装应用…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView {
-                    Label("选择一个应用", systemImage: "shippingbox")
-                } description: {
-                    Text("从左侧选择应用，MoleUI 会自动生成只读卸载计划。")
-                }
-            }
-
-            if shouldShowApplyOutput {
-                applyOutputSection
-            }
-        }
-        .padding(20)
-        .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private func appDetail(_ apps: [UninstallApp]) -> some View {
-        let app = apps[0]
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                AppIcon(path: app.path, size: 64)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(app.displayName)
-                        .font(.title2)
-                        .fontWeight(.semibold)
-                        .textSelection(.enabled)
-                    if let bundleID = app.displayBundleID {
-                        Text(bundleID)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    if !selected {
+                        setSelected(true, app: app)
+                    } else if expanded {
+                        expandedIDs.remove(app.id)
+                    } else {
+                        expandedIDs.insert(app.id)
                     }
-                    if let path = app.displayPath {
+                } label: {
+                    HStack(spacing: 12) {
+                        AppIcon(path: app.path, size: 36)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(app.displayName)
+                                .font(.body.weight(.medium))
+                            Text([app.displaySize, app.sourceLabel, app.displayBundleID].compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if selected {
+                            Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(app.displayName)
+                .accessibilityValue(expanded ? "已展开" : "已收起")
+
+                Toggle("选择\(app.displayName)", isOn: Binding(
+                    get: { selected },
+                    set: { setSelected($0, app: app) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .tint(MoleTheme.neutral)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            if expanded {
+                Divider().padding(.horizontal, 14)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let path = app.displayPath, planned == nil {
                         Text(path)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
                             .textSelection(.enabled)
                     }
-                    if apps.count > 1 {
-                        Text("已同时选择另外 \(apps.count - 1) 个应用，将一起生成计划并校验。")
+                    if let (offset, item) = planned {
+                        let appIndex = item.index ?? offset
+                        PlannedApplicationView(
+                            app: item,
+                            appIndex: appIndex,
+                            selectedPersonalIndices: model.personalSelections[appIndex] ?? [],
+                            onTogglePersonal: { appIndex, dataIndex in
+                                model.togglePersonalDataSelection(appIndex: appIndex, index: dataIndex)
+                            }
+                        )
+                    } else if model.isPreviewing {
+                        ProgressView("正在生成只读卸载计划…")
+                            .controlSize(.small)
+                    } else {
+                        Text(model.plan == nil ? "等待只读预览" : "计划中没有此路径的应用，请查看底部说明。")
                             .font(.callout)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 12)
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(app.displaySize)
-                        .font(.title3)
-                        .fontWeight(.semibold)
-                        .monospacedDigit()
-                    Text(app.sourceLabel)
-                        .font(.caption)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+        }
+        .background(selected ? MoleTheme.selection : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .disabled(model.isApplying)
+    }
+
+    private func setSelected(_ selected: Bool, app: UninstallApp) {
+        var ids = model.selectedIDs
+        if selected {
+            ids.insert(app.id)
+            model.setSelection(ids)
+        } else {
+            ids.remove(app.id)
+            model.setSelection(ids)
+        }
+    }
+
+    private var selectionBar: some View {
+        let apps = model.selectedApps
+        return VStack(alignment: .leading, spacing: 8) {
+            if let message = model.actionMessage {
+                Label(message, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(MoleTheme.positive)
+            }
+            if let message = model.terminalMessage {
+                Label(message, systemImage: "terminal")
+                    .textSelection(.enabled)
+            }
+            if let error = model.applyErrorMessage ?? model.previewErrorMessage ?? model.terminalError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(MoleTheme.danger)
+                    .textSelection(.enabled)
+                    .lineLimit(3)
+            }
+            if let plan = model.plan {
+                if let reason = plan.applyBlockMessage {
+                    Text(reason)
                         .foregroundStyle(.secondary)
                 }
-            }
-
-            if apps.contains(where: { $0.commandName.isEmpty }) {
-                Label("Mole CLI 没有为这个应用返回可用的卸载名称。", systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-            }
-
-            actionRow(apps)
-
-            Text(actionGuidance)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            if let message = model.terminalMessage {
-                Label(message, systemImage: "checkmark.circle")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
-
-            if let error = model.terminalError {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
-            }
-
-            if let error = model.previewErrorMessage {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
-                    .lineLimit(5)
-            }
-
-            if let error = model.applyErrorMessage {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
-                    .lineLimit(4)
-            }
-
-            GroupBox(model.plan == nil ? "只读卸载计划" : "卸载计划") {
-                previewPane
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if let duration = model.previewDuration, !model.isPreviewing {
-                HStack(spacing: 5) {
-                    Image(systemName: model.previewExitCode == 0 ? "checkmark.circle" : "info.circle")
-                    Text(model.previewExitCode.map { "预览结束，退出码 \($0)" } ?? "预览已停止")
-                    Text("·")
-                    Text(String(format: "%.1f 秒", duration))
+                if !plan.unsupportedList.isEmpty {
+                    DisclosureGroup("需要其他方式处理（\(plan.unsupportedList.count) 项）") {
+                        ForEach(plan.unsupportedList) { item in
+                            Text("\(item.displayName) · \(item.reasonText)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            }
+            if shouldShowApplyOutput {
+                applyOutputSection
+            }
+            if !apps.isEmpty {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("已选 \(apps.count) 个应用").font(.headline)
+                        Text(apps.map(\.displayName).joined(separator: "、"))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if let plan = model.plan, !plan.applicationList.isEmpty {
+                            Text("计划移除 \(plan.selectedFileCount(using: model.personalSelections)) 项 · \(plan.deleteModeLabel)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Button("取消选择") { model.setSelection([]) }
+                        .buttonStyle(.borderless)
+                        .disabled(model.isApplying)
+                    Spacer(minLength: 8)
+                    if model.isApplying {
+                        Button("停止卸载") { model.cancelApply() }
+                            .moleAction()
+                    } else {
+                        uninstallActions(apps)
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .font(.caption)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 
-    private func actionRow(_ apps: [UninstallApp]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
+    private func uninstallActions(_ apps: [UninstallApp]) -> some View {
+        HStack(spacing: 8) {
+            if model.isPreviewing {
+                ProgressView().controlSize(.small)
+                Button("停止预览") { model.stopPreview() }.moleAction()
+            } else {
+                Button(model.hasPreviewForSelectedApp ? "重新预览" : "运行预览") {
                     model.runPreview(bridge: bridge)
-                } label: {
-                    Label(hasPreviewResult ? "重新预览" : "运行预览", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.bordered)
-                .disabled(
-                    model.isPreviewing
-                        || model.isApplying
-                        || apps.contains(where: { $0.commandName.isEmpty })
-                        || !bridge.isCLIAvailable
-                )
-
-                if model.isPreviewing {
-                    Button("停止预览") { model.stopPreview() }
-                }
-
-                Button {
-                    showsUninstallConfirmation = true
-                } label: {
-                    Label(apps.count > 1 ? "卸载 \(apps.count) 个应用" : "卸载", systemImage: "trash")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .disabled(!model.canApplyInApp || model.isApplying)
-                .help(model.applyBlockMessage ?? "校验计划后在 App 内移入废纸篓")
-
-                Button {
-                    model.openInTerminal(bridge: bridge)
-                } label: {
-                    Label("在终端中卸载", systemImage: "terminal")
-                }
-                .buttonStyle(.bordered)
-                .disabled(!model.canHandoffToTerminal || model.isApplying)
-                .help("在终端中逐项调整个人数据，并由 Mole CLI 提示确认和授权")
-
-                if model.isPreviewing {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-
-                Spacer()
+                .moleAction()
+                .disabled(!bridge.isCLIAvailable || apps.contains { $0.commandName.isEmpty })
             }
-
-            if model.isApplying {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("正在卸载 \(model.applyTargetName ?? "\(apps.count) 个应用")…")
-                        .font(.callout)
-                    Spacer()
-                    Button("停止卸载") { model.cancelApply() }
-                        .controlSize(.small)
-                }
-            } else if model.canHandoffToTerminal, !model.canApplyInApp, let reason = model.applyBlockMessage {
-                Label(reason, systemImage: "info.circle")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+            Button("在终端中卸载", systemImage: "terminal") {
+                model.openInTerminal(bridge: bridge)
             }
-        }
-    }
+            .moleAction()
+            .disabled(!model.canHandoffToTerminal)
 
-    private var actionGuidance: String {
-        if model.canApplyInApp {
-            return "预览只读。点按“卸载”并在确认框中同意后，Mole CLI 会重新校验整体计划与各应用的移除范围，再移入废纸篓。可在下方逐项切换每个应用的个人数据。"
+            Button("卸载 \(apps.count) 项", systemImage: "trash") {
+                showsUninstallConfirmation = true
+            }
+            .moleAction(prominent: true)
+            .tint(MoleTheme.danger)
+            .disabled(!model.canApplyInApp)
         }
-        return "预览只读，不会修改文件。个人数据按计划中的勾选状态处理；计划不完整或需要额外权限时，请使用“在终端中卸载”。"
-    }
-
-    private var hasPreviewResult: Bool {
-        model.hasPreviewForSelectedApp && !model.isPreviewing
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var shouldShowApplyOutput: Bool {
@@ -484,46 +423,7 @@ struct UninstallView: View {
         }
     }
 
-    @ViewBuilder
-    private var previewPane: some View {
-        if model.isPreviewing {
-            VStack(spacing: 10) {
-                ProgressView()
-                Text("正在生成只读卸载计划…")
-                    .foregroundStyle(.secondary)
-                Text("不会修改任何应用或数据。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let plan = model.plan {
-            UninstallPlanView(
-                plan: plan,
-                personalSelections: model.personalSelections,
-                onTogglePersonal: { appIndex, dataIndex in
-                    model.togglePersonalDataSelection(appIndex: appIndex, index: dataIndex)
-                }
-            )
-        } else if model.previewErrorMessage != nil {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("预览未生成可显示的计划")
-                    .font(.headline)
-                Text("请查看上方错误信息，也可以重新预览或改用终端。")
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(10)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("等待只读预览")
-                    .font(.headline)
-                Text("选中应用后会自动读取卸载计划，不会删除文件。")
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(10)
-        }
-    }
+
 }
 
 private struct AppIcon: View {

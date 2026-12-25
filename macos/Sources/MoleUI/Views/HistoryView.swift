@@ -29,26 +29,21 @@ struct HistoryView: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("历史记录")
-        .navigationSubtitle("只读取本地的 Mole 操作日志")
-        .searchable(text: $model.query, placement: .toolbar, prompt: "搜索命令、状态或路径")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Picker("数量", selection: $model.limit) {
-                    Text("最近 50 条").tag(50)
-                    Text("最近 100 条").tag(100)
-                    Text("最近 200 条").tag(200)
-                }
-                .pickerStyle(.menu)
-                .help("读取的历史记录数量")
-                .disabled(model.isLoading)
-
-                Button("刷新", systemImage: "arrow.clockwise") {
-                    Task { await model.load(bridge: bridge) }
-                }
-                .disabled(model.isLoading)
+        .moleForm()
+        .moleSearch($model.query, prompt: "搜索命令、状态或路径")
+        .moleToolbar {
+            Picker("数量", selection: $model.limit) {
+                Text("最近 50 条").tag(50)
+                Text("最近 100 条").tag(100)
+                Text("最近 200 条").tag(200)
             }
+            .pickerStyle(.menu)
+            .disabled(model.isLoading)
+
+            Button("刷新", systemImage: "arrow.clockwise") {
+                Task { await model.load(bridge: bridge) }
+            }
+            .disabled(model.isLoading)
         }
         .onChange(of: model.limit) { _, _ in
             Task { await model.load(bridge: bridge) }
